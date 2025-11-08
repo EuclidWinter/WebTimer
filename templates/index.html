@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>WebTimer — 功能面板</title>
+<style>
+  :root{
+    --accent:#2b77ff;
+    --bg-top:#031026;
+    --bg-bot:#000814;
+    --card-bg:rgba(255,255,255,0.03);
+    --muted:#9aa4b2;
+    --glass:rgba(255,255,255,0.04);
+  }
+
+  /* 全局布局 */
+  html,body{height:100%;margin:0;background:linear-gradient(180deg,var(--bg-top),var(--bg-bot));color:#fff;font-family:system-ui,"Segoe UI",Roboto,Helvetica,Arial;display:flex;align-items:center;justify-content:center; -webkit-font-smoothing:antialiased;}
+  .card{width:min(760px,94vw);max-width:760px;padding:28px;border-radius:14px;background:var(--card-bg);box-shadow:0 18px 60px rgba(0,0,0,0.6);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,0.02)}
+  .digital{font-weight:900;font-size:clamp(2.8rem,7vw,5rem);text-align:center;letter-spacing:1px;text-shadow:0 6px 40px rgba(43,119,255,0.12);opacity:0;transform:translateY(8px);animation:fadeUp .6s .08s both cubic-bezier(.25,.8,.25,1)}
+  .date{color:var(--muted);text-align:center;margin-top:6px;font-size:0.95rem;opacity:0;transform:translateY(6px);animation:fadeUp .6s .16s both cubic-bezier(.25,.8,.25,1)}
+  .clock-shell{width:220px;height:220px;border-radius:50%;display:flex;align-items:center;justify-content:center;margin:18px auto;background:linear-gradient(180deg,rgba(255,255,255,0.02),transparent);padding:12px;transition:transform .45s ease, box-shadow .3s}
+  .clock-shell:hover{transform:translateY(-6px) scale(1.01);box-shadow:0 36px 80px rgba(0,0,0,0.6)}
+  .clock{width:170px;height:170px;border-radius:50%;position:relative;display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg,rgba(255,255,255,0.01),transparent);box-shadow:inset 0 6px 20px rgba(0,0,0,0.6)}
+  .center-dot{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:10px;height:10px;border-radius:50%;background:var(--accent);box-shadow:0 0 16px rgba(43,119,255,0.45);z-index:6}
+  .hand{position:absolute;left:50%;top:50%;transform-origin:50% 100%;transform:translateX(-50%) translateY(-100%);border-radius:4px;transition:transform 300ms cubic-bezier(.22,.9,.3,1);will-change:transform}
+  .hour{width:8px;height:44px;background:linear-gradient(180deg,var(--accent),#0b3a6b)}
+  .minute{width:5px;height:66px;background:linear-gradient(180deg,#9fbfff,#0f3f7f)}
+  .second{width:2px;height:78px;background:#ff6b6b}
+
+  /* 微交互关键帧 */
+  @keyframes fadeUp { from { opacity:0; transform:translateY(10px) } to { opacity:1; transform:none } }
+  @keyframes pulseSetting { 0%{ transform:translateX(-50%) } 50%{ transform:translateX(-50%) translateY(-4px) } 100%{ transform:translateX(-50%) } }
+  @keyframes popIn { 0%{ opacity:0; transform:translateY(8px) scale(.98) } 60%{ opacity:1; transform:translateY(-4px) scale(1.02) } 100%{ transform:translateY(0) scale(1) } }
+  @keyframes ripple { 0%{ box-shadow:0 0 0 0 rgba(255,255,255,0.14) } 70%{ box-shadow:0 0 0 12px rgba(255,255,255,0) } 100%{ box-shadow:0 0 0 0 rgba(255,255,255,0) } }
+  @keyframes sw-lap-slide { 0%{ opacity:0; transform:translateX(8px) } 100%{ opacity:1; transform:none } }
+
+  /* setting handle */
+  .setting{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);width:68px;height:8px;background:rgba(255,255,255,0.06);border-radius:999px;z-index:50;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:transform .18s,opacity .12s}
+  .setting::after{content:"";width:40px;height:4px;border-radius:999px;background:linear-gradient(90deg,var(--accent),rgba(255,255,255,0.6));transition:transform .2s,box-shadow .2s}
+  .setting:hover{opacity:0.98;transform:translateX(-50%) translateY(-6px)}
+  .setting.idlePulse{animation:pulseSetting 2.6s ease-in-out infinite}
+
+  /* backdrop + sheet */
+  .backdrop{position:fixed;inset:0;background:rgba(0,0,0,0.45);backdrop-filter:blur(6px);opacity:0;pointer-events:none;transition:opacity .28s;z-index:60}
+  .backdrop.show{opacity:1;pointer-events:auto}
+  .sheet{position:fixed;left:50%;bottom:-60%;transform:translateX(-50%) translateY(12%);width:min(760px,96vw);height:50%;background:linear-gradient(180deg,rgba(255,255,255,0.03),rgba(255,255,255,0.02));border-radius:14px 14px 0 0;box-shadow:0 -12px 60px rgba(0,0,0,0.6);transition:transform .36s cubic-bezier(.22,.9,.3,1),bottom .36s,opacity .28s;z-index:70;overflow:hidden;display:flex;flex-direction:column;opacity:0}
+  .sheet.open{bottom:0;transform:translateX(-50%) translateY(0);opacity:1}
+  .sheet .handle{width:56px;height:6px;border-radius:999px;background:rgba(255,255,255,0.12);margin:8px auto;opacity:.9}
+  .sheet .title{color:var(--muted);text-align:center;font-weight:700;margin-top:4px;opacity:0;transform:translateY(6px);animation:fadeUp .42s .06s both}
+
+  .sheet-nav{display:flex;gap:8px;justify-content:center;align-items:center;padding:8px;border-bottom:1px solid rgba(255,255,255,0.02)}
+  .sheet-nav button{background:transparent;color:var(--muted);border:none;padding:8px 12px;border-radius:10px;cursor:pointer;font-weight:700;transition:background .12s,color .12s,transform .12s;opacity:0.92}
+  .sheet-nav button:hover{transform:translateY(-4px)}
+  .sheet-nav button.active{color:#fff;background:linear-gradient(90deg,rgba(255,255,255,0.04),rgba(255,255,255,0.02));box-shadow:inset 0 -2px 6px rgba(0,0,0,0.4)}
+
+  .sheet-body{flex:1;overflow:auto;padding:14px;display:flex;align-items:center;justify-content:center}
+  .panel{display:none;width:100%;max-width:720px;color:var(--muted);padding:6px;opacity:0;transform:translateY(6px);transition:opacity .28s, transform .28s}
+  .panel.active{display:block;opacity:1;transform:none}
+
+  /* controls */
+  .timer-display{font-size:1.35rem;color:#fff;text-align:center;margin-bottom:8px}
+  .controls-row{display:flex;gap:8px;justify-content:center}
+  .btn{padding:8px 14px;border-radius:10px;border:none;cursor:pointer;background:var(--glass);color:#fff;min-width:84px;transition:transform .12s, box-shadow .12s, background-color .12s}
+  .btn:active{transform:translateY(1px)}
+  .btn:hover{transform:translateY(-4px);box-shadow:0 8px 30px rgba(0,0,0,0.5)}
+  .btn.secondary{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--muted)}
+
+  input[type="number"]{appearance:none;-moz-appearance:textfield;border-radius:8px;padding:8px;background:transparent;border:1px solid rgba(255,255,255,0.04);color:#fff;text-align:center;transition:box-shadow .12s}
+  input[type="number"]:focus{box-shadow:0 6px 18px rgba(43,119,255,0.06);outline:none}
+  input[type="number"]::-webkit-outer-spin-button,input[type="number"]::-webkit-inner-spin-button{ -webkit-appearance:none;margin:0; }
+
+  /* calendar */
+  .calendar{width:100%;max-width:520px}
+  .cal-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+  .cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+  .cal-cell{min-height:48px;padding:8px;border-radius:8px;background:rgba(255,255,255,0.01);text-align:right;color:var(--muted);font-weight:600;transition:transform .14s,background .14s,box-shadow .14s;opacity:0.98}
+  .cal-cell:hover{transform:translateY(-6px);box-shadow:0 16px 36px rgba(0,0,0,0.45)}
+  .cal-cell.today{background:linear-gradient(180deg,rgba(43,119,255,0.14),rgba(43,119,255,0.06));color:#fff;transform:scale(1.02);box-shadow:0 10px 30px rgba(43,119,255,0.08)}
+
+  /* theme swatches */
+  .theme-list{display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap}
+  .theme-swatch{width:36px;height:36px;border-radius:8px;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,0.5);border:2px solid transparent;transition:transform .12s,border-color .12s,box-shadow .18s;position:relative;overflow:visible}
+  .theme-swatch:hover{transform:translateY(-6px)}
+  .theme-swatch.selected{border-color:#fff; box-shadow:0 12px 40px rgba(0,0,0,0.5);animation:ripple .9s ease-out}
+  .theme-swatch::after{content:'';position:absolute;inset:0;border-radius:8px;pointer-events:none}
+
+  .about{text-align:center;color:var(--muted);font-size:0.98rem;padding:6px}
+  .main.blurred{filter:blur(6px) saturate(110%)}
+
+  /* 秒表圈次动画 */
+  #sw-laps .lap{animation:sw-lap-slide .36s cubic-bezier(.2,.9,.2,1);padding:6px 8px;border-bottom:1px dashed rgba(255,255,255,0.03);background:linear-gradient(180deg,rgba(255,255,255,0.01),transparent);border-radius:6px;margin-bottom:6px}
+
+  @media (max-width:720px){ .sheet{height:56%} .card{padding:18px} .digital{font-size:clamp(2.2rem,9vw,4rem)} }
+  @media (prefers-reduced-motion:reduce){
+    .hand{transition:none!important}
+    .sheet{transition:none!important}
+    .digital,.date,.panel,.sheet.open,.setting{animation:none!important}
+  }
+</style>
+</head>
+<body>
+  <div id="main" class="main">
+    <div class="card" role="region" aria-label="时钟面板">
+      <div class="digital" id="digital" aria-live="polite">--:--:--</div>
+      <div class="date" id="date">----</div>
+
+      <div class="clock-shell" aria-hidden="false">
+        <div class="clock" id="clock" aria-hidden="false">
+          <div class="center-dot"></div>
+          <div class="hand hour" id="hour" aria-hidden="true"></div>
+          <div class="hand minute" id="minute" aria-hidden="true"></div>
+          <div class="hand second" id="second" aria-hidden="true"></div>
+        </div>
+      </div>
+    </div>
+
+    <button class="setting idlePulse" id="setting" title="打开功能面板" aria-expanded="false"></button>
+  </div>
+
+  <div class="backdrop" id="backdrop" aria-hidden="true"></div>
+
+  <div class="sheet" id="sheet" aria-hidden="true" role="dialog" aria-label="功能面板" aria-modal="true">
+    <div class="handle" id="sheetHandle" aria-hidden="true"></div>
+    <div class="title">功能</div>
+
+    <div class="sheet-nav" role="tablist" aria-label="功能选项">
+      <button id="tab-timer" class="active" data-tab="timer">计时器</button>
+      <button id="tab-stop" data-tab="stopwatch">秒表</button>
+      <button id="tab-count" data-tab="countdown">倒计时</button>
+      <button id="tab-cal" data-tab="calendar">日历</button>
+      <button id="tab-theme" data-tab="theme">切换主题色</button>
+      <button id="tab-about" data-tab="about">关于</button>
+    </div>
+
+    <div class="sheet-body">
+      <div id="panel-timer" class="panel active">
+        <div class="timer-display" id="timer-now">当前时间</div>
+        <div style="text-align:center;color:var(--muted)">快速入口占位</div>
+      </div>
+
+      <div id="panel-stopwatch" class="panel" aria-hidden="true">
+        <div class="timer-display" id="stopwatch-display">00:00:00.00</div>
+        <div class="controls-row" style="margin-bottom:8px">
+          <button class="btn" id="sw-start">开始</button>
+          <button class="btn secondary" id="sw-lap">圈 / 重置</button>
+        </div>
+        <div id="sw-laps" style="margin-top:8px;color:var(--muted);max-height:160px;overflow:auto;font-size:0.95rem"></div>
+      </div>
+
+      <div id="panel-countdown" class="panel" aria-hidden="true">
+        <div class="timer-display" id="countdown-display">00:00:00</div>
+        <div style="display:flex;gap:8px;justify-content:center;align-items:center;margin-bottom:8px;">
+          <input id="cd-min" type="number" min="0" placeholder="分" style="width:86px;">
+          <input id="cd-sec" type="number" min="0" max="59" placeholder="秒" style="width:86px;">
+        </div>
+        <div class="controls-row">
+          <button class="btn" id="cd-start">开始</button>
+          <button class="btn secondary" id="cd-reset" disabled>重置</button>
+        </div>
+      </div>
+
+      <div id="panel-calendar" class="panel" aria-hidden="true">
+        <div class="calendar">
+          <div class="cal-header">
+            <button class="btn secondary" id="cal-prev" aria-label="上个月">&lt;</button>
+            <div id="cal-title" style="font-weight:700;color:#fff;"></div>
+            <button class="btn secondary" id="cal-next" aria-label="下个月">&gt;</button>
+          </div>
+          <div class="cal-grid" id="cal-grid"></div>
+        </div>
+      </div>
+
+      <div id="panel-theme" class="panel" aria-hidden="true">
+        <div style="text-align:center;color:var(--muted);margin-bottom:8px;">选择主题颜色</div>
+        <div class="theme-list" id="theme-list" aria-hidden="false">
+          <div class="theme-swatch" data-color="#2b77ff" style="background:#2b77ff"></div>
+          <div class="theme-swatch" data-color="#16a34a" style="background:#16a34a"></div>
+          <div class="theme-swatch" data-color="#7c3aed" style="background:#7c3aed"></div>
+          <div class="theme-swatch" data-color="#f97316" style="background:#f97316"></div>
+          <div class="theme-swatch" data-color="#e11d48" style="background:#e11d48"></div>
+        </div>
+      </div>
+
+      <div id="panel-about" class="panel" aria-hidden="true">
+        <div class="about">
+          WebTimer — 轻量网页时钟<br/>包含秒表、倒计时和简易日历。<br/>作者：本地用户 • 版本：1.0
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+/* 工具与显示 */
+function getTimeParts(now){
+  return {
+    hours: now.getHours(),
+    minutes: now.getMinutes(),
+    seconds: now.getSeconds(),
+    ms: now.getMilliseconds(),
+    year: now.getFullYear(),
+    month: now.getMonth(),
+    day: now.getDate(),
+    weekday: now.getDay()
+  };
+}
+function pad(n, len = 2){ return n.toString().padStart(len, '0'); }
+
+const digitalEl = document.getElementById('digital'),
+      dateEl = document.getElementById('date'),
+      timerNow = document.getElementById('timer-now'),
+      hourEl = document.getElementById('hour'),
+      minuteEl = document.getElementById('minute'),
+      secondEl = document.getElementById('second'),
+      settingBtn = document.getElementById('setting');
+
+function updateDigital(){
+  const now = new Date();
+  const p = getTimeParts(now);
+  digitalEl.textContent = pad(p.hours) + ':' + pad(p.minutes) + ':' + pad(p.seconds);
+  dateEl.textContent = `${p.year}年${p.month+1}月${p.day}日 星期${['日','一','二','三','四','五','六'][p.weekday]}`;
+  timerNow.textContent = digitalEl.textContent;
+
+  // 指针（轻微过渡）
+  const sec = now.getSeconds() + now.getMilliseconds()/1000;
+  const min = now.getMinutes() + sec/60;
+  const hr = (now.getHours()%12) + min/60;
+  secondEl.style.transform = `translateX(-50%) translateY(-100%) rotate(${sec*6}deg)`;
+  minuteEl.style.transform = `translateX(-50%) translateY(-100%) rotate(${min*6}deg)`;
+  hourEl.style.transform = `translateX(-50%) translateY(-100%) rotate(${hr*30}deg)`;
+}
+updateDigital();
+setInterval(updateDigital, 250);
+
+/* sheet 控制 */
+const backdrop = document.getElementById('backdrop'),
+      sheet = document.getElementById('sheet'),
+      main = document.getElementById('main'),
+      setting = document.getElementById('setting');
+
+function openSheet(){
+  backdrop.classList.add('show');
+  sheet.classList.add('open');
+  sheet.removeAttribute('aria-hidden');
+  backdrop.removeAttribute('aria-hidden');
+  main.classList.add('blurred');
+  setting.setAttribute('aria-expanded','true');
+  // 关闭 setting 的 idle 动画
+  setting.classList.remove('idlePulse');
+}
+function closeSheet(){
+  backdrop.classList.remove('show');
+  sheet.classList.remove('open');
+  sheet.setAttribute('aria-hidden','true');
+  backdrop.setAttribute('aria-hidden','true');
+  main.classList.remove('blurred');
+  setting.setAttribute('aria-expanded','false');
+  // 重新开启小脉冲
+  if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+    setTimeout(()=>setting.classList.add('idlePulse'), 600);
+  }
+}
+backdrop.addEventListener('click', closeSheet);
+setting.addEventListener('click', openSheet);
+
+/* touch gestures（简化） */
+let touchStartY = null, sheetOpen = false;
+document.addEventListener('touchstart', e => {
+  if(!e.touches || e.touches.length===0) return;
+  touchStartY = e.touches[0].clientY;
+}, {passive:true});
+document.addEventListener('touchend', e => {
+  if(touchStartY === null) return;
+  const endY = (e.changedTouches && e.changedTouches[0]) ? e.changedTouches[0].clientY : touchStartY;
+  const dy = endY - touchStartY;
+  if(dy < -80 && !sheetOpen){ openSheet(); sheetOpen = true; }
+  if(dy > 80 && sheetOpen){ closeSheet(); sheetOpen = false; }
+  touchStartY = null;
+}, {passive:true});
+
+/* 切换面板（改为事件监听） */
+function switchTab(id){
+  document.querySelectorAll('.sheet-nav button').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.panel').forEach(p => { p.classList.remove('active'); p.setAttribute('aria-hidden','true'); });
+  const btn = document.querySelector(`.sheet-nav button[data-tab="${id}"]`) || document.getElementById('tab-timer');
+  btn.classList.add('active');
+  const panel = document.getElementById('panel-' + id);
+  if(panel){ panel.classList.add('active'); panel.removeAttribute('aria-hidden'); }
+  if(id === 'calendar') renderCalendar();
+}
+
+document.querySelectorAll('.sheet-nav button').forEach(b => {
+  b.addEventListener('click', () => switchTab(b.getAttribute('data-tab')));
+});
+
+/* 秒表（修复计时精度、圈次与按钮状态） */
+let swStartTime = 0, swElapsed = 0, swInterval = null, swLaps = [];
+const swDisplay = document.getElementById('stopwatch-display'), swLapContainer = document.getElementById('sw-laps');
+function formatSwTime(ms){
+  const totalCs = Math.floor(ms / 10);
+  const cs = totalCs % 100;
+  const totalSec = Math.floor(ms / 1000);
+  const s = totalSec % 60;
+  const m = Math.floor(totalSec / 60) % 60;
+  const h = Math.floor(totalSec / 3600);
+  return { string: `${pad(h)}:${pad(m)}:${pad(s)}.${pad(cs,2)}`, hours: h, minutes: m, seconds: s, centiseconds: cs };
+}
+function updateSwDisplay(){
+  swElapsed = Date.now() - swStartTime;
+  const formatted = formatSwTime(swElapsed);
+  swDisplay.textContent = formatted.string;
+  // 更新正在进行的圈分割时间
+  if(swLaps.length > 0 && swLaps[swLaps.length-1].running){
+    swLaps[swLaps.length-1].splitTime = formatted;
+    renderSwLaps();
+  }
+}
+function swToggle(){
+  const startBtn = document.getElementById('sw-start');
+  if(swInterval){
+    clearInterval(swInterval);
+    swInterval = null;
+    startBtn.textContent = '继续';
+    // 标记当前圈为静止
+    if(swLaps.length>0) swLaps[swLaps.length-1].running = false;
+  }else{
+    swStartTime = Date.now() - swElapsed;
+    swInterval = setInterval(updateSwDisplay, 50);
+    startBtn.textContent = '暂停';
+    // 开始新运行圈用于显示 split 动态更新
+    if(swLaps.length === 0 || !swLaps[swLaps.length-1].running){
+      swLaps.push({ time: formatSwTime(swElapsed).string, splitTime: formatSwTime(swElapsed), running: true });
+    } else {
+      swLaps[swLaps.length-1].running = true;
+    }
+    renderSwLaps();
+  }
+}
+function swReset(){
+  clearInterval(swInterval);
+  swInterval = null;
+  swElapsed = 0;
+  swLaps = [];
+  swDisplay.textContent = '00:00:00.00';
+  swLapContainer.innerHTML = '';
+  document.getElementById('sw-start').textContent = '开始';
+}
+function swLap(){
+  // 如果在运行，记录圈；否则重置
+  if(swInterval){
+    const lapTime = formatSwTime(swElapsed);
+    // 关闭上一个运行圈的 running 标记
+    if(swLaps.length > 0 && swLaps[swLaps.length-1].running){
+      swLaps[swLaps.length-1].running = false;
+      swLaps[swLaps.length-1].time = lapTime.string;
+      swLaps[swLaps.length-1].splitTime = lapTime;
+    }
+    // 新增空白占位，用于下次运行时动态更新
+    swLaps.push({ time: lapTime.string, splitTime: lapTime, running: true });
+    renderSwLaps();
+    // 简短震动提示（若支持）
+    if('vibrate' in navigator) navigator.vibrate(30);
+  }else{
+    swReset();
+  }
+}
+function renderSwLaps(){
+  swLapContainer.innerHTML = '';
+  swLaps.forEach((lap, index) => {
+    const lapEl = document.createElement('div');
+    lapEl.className = 'lap';
+    lapEl.textContent = `圈 ${index+1}: ${lap.time}  ${lap.splitTime.hours>0?`${lap.splitTime.hours}小时 `:''}${lap.splitTime.minutes}分${lap.splitTime.seconds}秒`;
+    swLapContainer.appendChild(lapEl);
+  });
+}
+
+/* 秒表按钮绑定 */
+document.getElementById('sw-start').addEventListener('click', swToggle);
+document.getElementById('sw-lap').addEventListener('click', swLap);
+
+/* 倒计时（修复刷新间隔与按钮状态） */
+let cdTargetTime = null, cdInterval = null;
+const cdDisplay = document.getElementById('countdown-display');
+function formatTime(ms){
+  if(ms < 0) ms = 0;
+  const total = Math.floor(ms / 1000);
+  const s = total % 60;
+  const m = Math.floor(total / 60) % 60;
+  const h = Math.floor(total / 3600);
+  return `${pad(h)}:${pad(m)}:${pad(s)}`;
+}
+function flashAccentOnce(){
+  // 结束时微微闪烁主色
+  const root = document.documentElement;
+  root.style.transition = 'box-shadow .28s';
+  root.style.boxShadow = `0 0 40px ${getComputedStyle(root).getPropertyValue('--accent')}`;
+  setTimeout(()=> root.style.boxShadow = '', 520);
+}
+function updateCdDisplay(){
+  if(cdTargetTime){
+    const remaining = cdTargetTime - Date.now();
+    if(remaining <= 0){
+      clearInterval(cdInterval);
+      cdInterval = null;
+      cdDisplay.textContent = '00:00:00';
+      document.getElementById('cd-start').disabled = false;
+      document.getElementById('cd-reset').disabled = true;
+      cdTargetTime = null;
+      // 简易提示（可扩展为声音/通知）
+      alert('倒计时结束');
+      flashAccentOnce();
+      // 轻微 sheet 闪动提示
+      sheet.classList.add('shake');
+      setTimeout(()=>sheet.classList.remove('shake'), 420);
+    }else{
+      cdDisplay.textContent = formatTime(remaining);
+    }
+  }else{
+    cdDisplay.textContent = '00:00:00';
+  }
+}
+function cdStart(){
+  const minutes = parseInt(document.getElementById('cd-min').value) || 0;
+  const seconds = parseInt(document.getElementById('cd-sec').value) || 0;
+  const total = minutes * 60 + seconds;
+  if(total > 0){
+    cdTargetTime = Date.now() + total * 1000;
+    clearInterval(cdInterval);
+    cdInterval = setInterval(updateCdDisplay, 200);
+    document.getElementById('cd-start').disabled = true;
+    document.getElementById('cd-reset').disabled = false;
+    updateCdDisplay();
+  } else {
+    alert('请输入有效时间');
+  }
+}
+function cdReset(){
+  clearInterval(cdInterval);
+  cdInterval = null;
+  cdTargetTime = null;
+  document.getElementById('cd-min').value = '';
+  document.getElementById('cd-sec').value = '';
+  cdDisplay.textContent = '00:00:00';
+  document.getElementById('cd-start').disabled = false;
+  document.getElementById('cd-reset').disabled = true;
+}
+document.getElementById('cd-start').addEventListener('click', cdStart);
+document.getElementById('cd-reset').addEventListener('click', cdReset);
+
+/* 日历（修复翻页与当前月份追踪） */
+let calYear = null, calMonth = null;
+function renderCalendar(year, month){
+  const grid = document.getElementById('cal-grid');
+  grid.innerHTML = '';
+  const now = new Date();
+  if(typeof year === 'undefined' || typeof month === 'undefined'){
+    year = now.getFullYear();
+    month = now.getMonth();
+  }
+  calYear = year; calMonth = month;
+
+  const firstOfMonth = new Date(year, month, 1);
+  const firstDay = firstOfMonth.getDay();
+  const lastDate = new Date(year, month + 1, 0).getDate();
+  const prevLast = new Date(year, month, 0).getDate();
+
+  const totalCells = 42;
+  const dates = [];
+
+  for(let i = firstDay; i > 0; i--){
+    dates.push({date: prevLast - i + 1, isCurrentMonth:false});
+  }
+  for(let i=1;i<=lastDate;i++){
+    dates.push({date:i, isCurrentMonth:true});
+  }
+  while(dates.length < totalCells){
+    dates.push({date: dates.length - (firstDay + lastDate) + 1, isCurrentMonth:false});
+  }
+
+  dates.forEach(d => {
+    const cell = document.createElement('div');
+    cell.className = 'cal-cell';
+    cell.textContent = d.date;
+    if(!d.isCurrentMonth) cell.style.opacity = '0.45';
+    const today = new Date();
+    if(d.isCurrentMonth && year === today.getFullYear() && month === today.getMonth() && d.date === today.getDate()){
+      cell.classList.add('today');
+    }
+    grid.appendChild(cell);
+  });
+
+  document.getElementById('cal-title').textContent = `${year}年${month+1}月`;
+}
+document.getElementById('cal-prev').addEventListener('click', () => {
+  let y = calYear, m = calMonth - 1;
+  if(m < 0){ m = 11; y -= 1; }
+  renderCalendar(y, m);
+});
+document.getElementById('cal-next').addEventListener('click', () => {
+  let y = calYear, m = calMonth + 1;
+  if(m > 11){ m = 0; y += 1; }
+  renderCalendar(y, m);
+});
+renderCalendar(); // 初始渲染
+
+/* 主题色（修复选中逻辑并持久化） */
+function applyTheme(color){
+  // 平滑过渡主色
+  const root = document.documentElement;
+  root.style.setProperty('--accent', color);
+  root.style.transition = '--accent .18s';
+  document.querySelectorAll('.theme-swatch').forEach(s => s.classList.remove('selected'));
+  const sel = document.querySelector(`.theme-swatch[data-color="${color}"]`);
+  if(sel) sel.classList.add('selected');
+  localStorage.setItem('themeColor', color);
+  // 视觉反馈
+  flashAccentOnce();
+}
+document.getElementById('theme-list').addEventListener('click', (e) => {
+  const sw = e.target.closest('.theme-swatch');
+  if(!sw) return;
+  const color = sw.getAttribute('data-color');
+  if(color) applyTheme(color);
+});
+const savedColor = localStorage.getItem('themeColor');
+if(savedColor){
+  applyTheme(savedColor);
+} else {
+  applyTheme(getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#2b77ff');
+}
+
+/* 关于面板点击后关闭（保持无障碍） */
+document.getElementById('tab-about').addEventListener('click', () => {
+  switchTab('about');
+  // 不直接关闭 sheet，让用户手动关闭以查看信息
+});
+
+/* 小交互增强：初始延迟移除 setting 脉冲（给用户提示）*/
+if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+  setTimeout(()=>setting.classList.add('idlePulse'), 900);
+}
+
+/* 兼容性：在插入圈次时触发小动画（增强反馈） */
+const originalRenderSwLaps = renderSwLaps;
+renderSwLaps = function(){
+  originalRenderSwLaps();
+  // 给最后一项短动画（如果存在）
+  const last = swLapContainer.lastElementChild;
+  if(last){
+    last.style.transform = 'translateX(8px)';
+    last.style.opacity = '0';
+    requestAnimationFrame(()=> {
+      last.style.transition = 'transform .36s cubic-bezier(.2,.9,.2,1), opacity .36s';
+      last.style.transform = '';
+      last.style.opacity = '';
+    });
+  }
+};
+
+</script>
+</body>
+</html>
